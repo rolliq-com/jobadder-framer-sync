@@ -184,6 +184,28 @@ describe("sanitizeHtml", () => {
     },
   );
 
+  // Nothing inside a raw-text element survives, not even as unwrapped text,
+  // and the markup after it is kept.
+  it.each(["xmp", "noembed", "noframes"])("drops all of %s's content and keeps what follows", async (tag) => {
+    const out = await sanitizeHtml(`<p>ok</p><${tag}><img src=x onerror=alert(1)><script>alert(2)</script><b>in</b></${tag}><p>after</p>`);
+    expect(out).toBe("<p>ok</p><p>after</p>");
+    expect(await sanitizeHtml(out)).toBe(out);
+  });
+
+  it.each(["xmp", "noembed", "noframes", "plaintext"])("leaves no live markup when %s hides a closer in an attribute", async (tag) => {
+    const out = await sanitizeHtml(`<${tag}><p title="</${tag}><img src=x onerror=alert(1)>">x</p></${tag}>`);
+    expect(out).not.toMatch(/<img|onerror|alert/i);
+    for (const [t] of out.matchAll(/<[^>]*>?/g)) expect(t).toMatch(/^<\/?(?:p|br|strong|b|em|i|u|ul|ol|li|h2|h3|h4|blockquote)>$/);
+  });
+
+  // plaintext has no end tag: it swallows the rest of the input.
+  it("drops everything after an unclosed plaintext", async () => {
+    const out = await sanitizeHtml(
+      '<p>ok</p><plaintext><img src=x onerror=alert(1)><script>alert(1)</script></plaintext><p>after</p><a href="https://e.example/">l</a>',
+    );
+    expect(out).toBe("<p>ok</p>");
+  });
+
   // Markup the rewriter passes through verbatim. A tag left open at the end
   // turns live once the site puts any markup after the description.
   it.each([
